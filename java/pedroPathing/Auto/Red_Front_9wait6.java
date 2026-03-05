@@ -1,0 +1,573 @@
+package pedroPathing.Auto;
+
+import static android.os.SystemClock.sleep;
+import static teamcode.common.robotConstants.autoEndH;
+import static teamcode.common.robotConstants.autoEndX;
+import static teamcode.common.robotConstants.autoEndY;
+
+import com.pedropathing.follower.Follower;
+import com.pedropathing.geometry.BezierCurve;
+import com.pedropathing.geometry.BezierLine;
+import com.pedropathing.geometry.Pose;
+import com.pedropathing.paths.PathChain;
+import com.pedropathing.util.Timer;
+import com.qualcomm.hardware.limelightvision.Limelight3A;
+import com.qualcomm.robotcore.eventloop.opmode.Autonomous;
+import com.qualcomm.robotcore.eventloop.opmode.OpMode;
+import com.qualcomm.robotcore.hardware.DcMotor;
+import com.qualcomm.robotcore.hardware.DcMotorEx;
+import com.qualcomm.robotcore.hardware.DigitalChannel;
+import com.qualcomm.robotcore.hardware.IMU;
+import com.qualcomm.robotcore.hardware.Servo;
+import com.qualcomm.robotcore.util.ElapsedTime;
+
+import pedroPathing.Constants.Constants;
+import teamcode.subsystem.AutoVision;
+import teamcode.subsystem.Drivetrain;
+import teamcode.subsystem.Intake;
+import teamcode.subsystem.SuperShooter;
+import teamcode.subsystem.Transfer;
+
+
+/// 加结束
+@Autonomous
+public class Red_Front_9wait6 extends OpMode {
+    ///加
+    private int tagID = 3;
+    private int RID = 3;
+    private boolean transfer1 = false;
+    private Drivetrain drivetrain;
+    private Intake intake;
+    private SuperShooter shooter;
+    private Transfer transfer;
+    private AutoVision autovision;
+    private boolean lastRBState = false;
+    private boolean lastLBState = false;
+    private boolean shooterON = true;
+    private boolean intakeON = false;
+    private boolean transferAuto = true;
+    private int DEBOUNCE_TIME = 200;
+    private boolean isStopRequested =false;
+    public int remainingShots = 0;
+    public int remainingTurns = 0;
+    public double shooterVelocity = 0;
+    public double hoodangle = 0;
+    public double Velocity1 = 0;
+    public double Velocity2 = 0;
+    public int intertime = 10;
+    private boolean shooting = false;
+    private ElapsedTime waitTimer = new ElapsedTime();
+
+
+    private boolean readyToGo = false;
+    ///加结束
+    private Follower follower;
+    private Timer pathTimer, actionTimer, OpmodeTimer;
+    private int pathState;
+
+    public PathChain Path1;//扫tag
+    public PathChain Path2;//发射
+    public PathChain Path3;//到一号位
+    public PathChain Path4;//吸一号球
+    public PathChain Path5;//回发射位置，发射
+    public PathChain Path6;//到二号位
+    public PathChain Path7;//吸二号球
+    public PathChain Path8;//吸二号球
+    public PathChain Path9;//结束
+    public PathChain Path10;//吸一号球继续
+    public PathChain Path11;//吸二号球继续
+    public PathChain Path12;//到发射位，发射
+    public PathChain Path13;//到发射位，发射
+    public PathChain Path14;//吸一号球继续
+    public PathChain Path15;//吸二号球继续
+    public PathChain Path16;//到发射位，发射
+    public PathChain Path17;//到发射位，发射
+    public PathChain Path18;//到发射位，发射
+    public PathChain Path19;//到发射位，发射
+    public PathChain Path20;//到发射位，发射
+    public PathChain Path21;//到发射位，发射
+    public PathChain Path22;//到发射位，发射
+
+
+    private void rapidFireSet(){
+        shooterVelocity = 1240;
+        intertime = 20;
+        hoodangle = 0.05;
+        Velocity1 = 100;
+        Velocity2 = 200;
+        shooting = true;
+    }
+    private void accurateFireSet(){
+        shooterVelocity = 1300;
+        intertime = 20;
+        hoodangle = 0.05;
+        Velocity1 = 100;
+        Velocity2 = 200;
+        shooting = true;
+    }
+
+    private void autoShootBall(){
+        shooter.setShooter(Math.max(shooterVelocity,500));
+        shooter.openGate();
+        intake.stop();
+        sleep(300);
+        //autoAlign()
+        while(remainingShots > 0){
+            transfer.pushOnce();
+            //transfer.update();
+            if (remainingShots==2){
+                shooter.setShooter(shooterVelocity+Velocity1);}
+            if (remainingShots==1){
+                shooter.setShooter(shooterVelocity+Velocity2);}
+            if(!transfer.isRunning()){
+                remainingShots--;
+                sleep( intertime);
+            }
+        }
+        sleep(400);
+        intakeON = true;
+        shooter.closeGate();
+        shooter.setShooter(500);
+        shooterON = false;
+    }
+    private void autoTransfer(int position){
+        //shooter.setShooter(shooterVelocity-0.30);
+        if(tagID <= 3){
+            if(tagID == 0){RID = 2;}
+            else if(tagID == 1){RID = 1;}
+            else if(tagID == 2){RID = 0;}
+
+            remainingTurns = RID - position;
+            if(remainingTurns<0){remainingTurns+=3;}
+            if(remainingTurns>=3){remainingTurns-=3;}
+
+            while(remainingTurns > 0){
+                transfer.pushOnce();
+                //transfer.update();
+                if(!transfer.isRunning()){
+                    remainingTurns--;
+                }
+            }
+            shooter.setShooter(shooterVelocity+0.02);
+        }
+    }
+
+
+    private void buildPath() {
+        Path1 = follower.pathBuilder().addPath(
+                        new BezierLine(
+                                new Pose(116.756, 132.077),
+
+                                new Pose(92.657, 96.492)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(36.5), Math.toRadians(44))
+
+                .build();
+
+        Path2 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(92.657, 96.492),
+                                new Pose(81.555, 61.618),
+                                new Pose(96.375, 59.825)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(44), Math.toRadians(0))
+
+                .build();
+
+        Path3 = follower.pathBuilder().addPath(
+                        new BezierLine(
+                                new Pose(96.375, 59.825),
+
+                                new Pose(127.049, 60.097)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(0))
+
+                .build();
+
+        Path4 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(127.049, 60.097),
+                                new Pose(93.821, 61.067),
+                                new Pose(123.219, 71.126)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(0))
+
+                .build();
+
+        Path5 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(123.219, 71.126),
+                                new Pose(90.347, 71.725),
+                                new Pose(92.178, 95.926)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(43))
+
+                .build();
+
+        Path6 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(92.178, 95.926),
+                                new Pose(91.755, 71.232),
+                                new Pose(123.668, 71.208)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(43), Math.toRadians(0))
+
+                .build();
+
+        Path7 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(123.668, 71.208),
+                                new Pose(118.392, 62.605),
+                                new Pose(130.239, 51.879)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(40))
+
+                .build();
+
+        Path8 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(130.239, 51.879),
+                                new Pose(92.896, 57.348),
+                                new Pose(92.121, 95.862)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(40), Math.toRadians(40))
+
+                .build();
+
+        Path9 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(92.121, 95.862),
+                                new Pose(91.869, 71.573),
+                                new Pose(123.765, 70.785)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(40), Math.toRadians(0))
+
+                .build();
+
+        Path10 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(123.765, 70.785),
+                                new Pose(118.153, 62.476),
+                                new Pose(130.002, 51.720)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(30))
+
+                .build();
+
+        Path11 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(130.002, 51.720),
+                                new Pose(93.386, 58.156),
+                                new Pose(92.181, 95.068)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(30), Math.toRadians(40))
+
+                .build();
+
+        Path12 = follower.pathBuilder().addPath(
+                        new BezierCurve(
+                                new Pose(92.181, 95.068),
+                                new Pose(97.528, 84.300),
+                                new Pose(97.916, 83.504),
+                                new Pose(126.455, 84.178)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(40), Math.toRadians(0))
+
+                .build();
+
+        Path13 = follower.pathBuilder().addPath(
+                        new BezierLine(
+                                new Pose(126.455, 84.178),
+
+                                new Pose(92.197, 95.929)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(40))
+
+                .build();
+
+        Path14 = follower.pathBuilder().addPath(
+                        new BezierLine(
+                                new Pose(92.197, 95.929),
+
+                                new Pose(111.793, 72.313)
+                        )
+                ).setLinearHeadingInterpolation(Math.toRadians(0), Math.toRadians(0))
+
+                .build();
+    }
+
+
+
+    public void autonomousPathUpdate(){
+        switch (pathState){
+            case 0://R1T1
+                follower.followPath(Path1);
+                /// 准备
+                rapidFireSet();
+                shooter.setShooter(shooterVelocity);
+                shooter.switchBaffle(hoodangle);
+                ///
+                setPathState(30);
+                break;
+
+            case 30://S1
+                shooterON = true;
+                intake.stop();
+                if(!follower.isBusy() ){
+                    if (remainingTurns == 0 &&!transfer.isRunning()){
+                        remainingShots = 3;
+                        sleep(500);
+                        autoShootBall();
+                    }
+                }
+                if(!shooterON) {
+                    setPathState(1);
+                }
+                break;
+
+            case 1:
+                if(!shooterON){
+                    follower.followPath(Path2);
+                    setPathState(2);
+                }
+                break;
+            case 2://T2
+                intake.autoballintake();
+                if(!follower.isBusy()){
+                    follower.followPath(Path3);
+                    setPathState(3);
+                }
+                break;
+            case 3://Z1
+                if(!follower.isBusy()){
+                    follower.followPath(Path4);
+                    setPathState(4);
+                }
+                break;
+            case 4://R1
+                if(!follower.isBusy()){
+                    follower.followPath(Path5);
+                    setPathState(31);
+                }
+                break;
+            case 31://S2
+                shooterON = true;
+                intake.stop();
+                if(!follower.isBusy() ){
+                    if (remainingTurns == 0 &&!transfer.isRunning()){
+                        remainingShots = 3;
+                        autoShootBall();
+                    }
+                }
+                if(!shooterON) {
+                    setPathState(5);
+                }
+                break;
+            case 5://Z2
+                if(!shooterON){
+                    follower.followPath(Path6);
+                    setPathState(6);
+                }
+                break;
+            case 6://T3
+                if(!follower.isBusy()&&pathTimer.getElapsedTimeSeconds()>1.0){
+                    intake.autoballintake();
+                    follower.followPath(Path7);
+                    setPathState(7);
+                }
+                break;
+            case 7://R3
+                if(!follower.isBusy()&&pathTimer.getElapsedTimeSeconds()>2.0){
+                    /// 准备
+                    rapidFireSet();
+                    shooter.setShooter(shooterVelocity);
+                    shooter.switchBaffle(hoodangle);
+                    intake.ballouttake();
+                    ///
+                    follower.followPath(Path8);
+                    intake.ballouttake();
+                    setPathState(32);
+                }
+                break;
+            case 32://S3
+                shooterON = true;
+                intake.stop();
+                if(!follower.isBusy() ){
+                    if (remainingTurns == 0 &&!transfer.isRunning()){
+                        remainingShots = 3;
+                        autoShootBall();
+                    }
+                }
+                if(!shooterON) {
+                    setPathState(8);
+                }
+                break;
+            case 8://Z3
+                if(!follower.isBusy()){
+                    intake.autoballintake();
+                    follower.followPath(Path9);
+                    setPathState(9);
+                }
+                break;
+
+            case 9://T4
+                if(!follower.isBusy()&&pathTimer.getElapsedTimeSeconds()>1.0){
+                    intake.autoballintake();
+                    follower.followPath(Path10);
+                    setPathState(10);
+                }
+                break;
+
+            case 10://R4
+                if(!follower.isBusy()&&pathTimer.getElapsedTimeSeconds()>2.0){
+                    /// 准备
+                    rapidFireSet();
+                    shooter.setShooter(shooterVelocity);
+                    shooter.switchBaffle(hoodangle);
+                    ///
+                    follower.followPath(Path11);
+                    setPathState(33);
+                    intake.ballouttake();
+                }
+                break;
+
+            case 33://S4
+                shooterON = true;
+                intake.stop();
+                if(!follower.isBusy() ){
+                    if (remainingTurns == 0 &&!transfer.isRunning()){
+                        remainingShots = 3;
+                        autoShootBall();
+                    }
+                }
+                if(!shooterON) {
+                    setPathState(11);
+                }
+                break;
+
+            case 11://T5
+                if(!shooterON){
+                    intake.autoballintake();
+                    follower.followPath(Path12);
+                    setPathState(12);
+                }
+                break;
+            case 12://R5
+                if(!follower.isBusy()){
+                    intake.autoballintake();
+                    follower.followPath(Path13);
+                    setPathState(34);
+                }
+                break;
+
+            case 34://S5
+                shooterON = true;
+                intake.stop();
+                if(!follower.isBusy() ){
+                    if (remainingTurns == 0 &&!transfer.isRunning()){
+                        remainingShots = 3;
+                        autoShootBall();
+                    }
+                }
+                if(!shooterON) {
+                    setPathState(13);
+                }
+                break;
+
+            case 13:
+                if(!shooterON){
+                    intake.autoballintake();
+                    follower.followPath(Path14);
+                    setPathState(-1);
+                }
+                break;
+
+        }
+    }
+
+    public void setPathState(int pstate) {
+        pathState = pstate;
+        pathTimer.resetTimer();
+    }
+
+    @Override
+    public void loop() {
+        follower.update();
+        autonomousPathUpdate();
+        /// 加
+        autoEndX = follower.getPose().getX();
+        autoEndY = follower.getPose().getY();
+        autoEndH = follower.getPose().getHeading();
+
+        telemetry.addData("Path State",pathState);
+        telemetry.addData("autoEndX",autoEndX);
+        telemetry.addData("autoEndY",autoEndY);
+        telemetry.addData("autoEndH",autoEndH);
+        telemetry.addData("Tag ID",tagID+21);
+        telemetry.update();
+    }
+
+    @Override
+    public void init() {
+        pathTimer = new Timer();
+        OpmodeTimer = new Timer();
+        OpmodeTimer.resetTimer();
+        waitTimer.reset();
+        follower = Constants.createFollower(hardwareMap);
+        follower.setStartingPose(new Pose(116.75616438356161, 132.07671232876714, Math.toRadians(36.5)));
+        buildPath();
+        drivetrain = new Drivetrain(
+                hardwareMap.get(DcMotor.class, "front_left_drive"),
+                hardwareMap.get(DcMotor.class, "front_right_drive"),
+                hardwareMap.get(DcMotor.class, "back_left_drive"),
+                hardwareMap.get(DcMotor.class, "back_right_drive"),
+                hardwareMap.get(IMU.class, "imu"));
+
+        intake   = new Intake(hardwareMap.get(DcMotor.class, "intake_motor"),
+                hardwareMap.get(Servo.class, "servo1"),
+                hardwareMap.get(Servo.class, "servo2"));
+
+        shooter  = new SuperShooter(hardwareMap.get(DcMotorEx.class, "shooter_motor1"),
+                hardwareMap.get(DcMotorEx.class, "shooter_motor2"),
+                hardwareMap.get(Servo.class, "gate_servo"),
+                hardwareMap.get(Servo.class, "baffle_servo"));
+
+        transfer = new Transfer(hardwareMap.get(DcMotor.class, "transfer_motor"),
+                hardwareMap.get(DigitalChannel.class, "switch1"),
+                hardwareMap.get(DigitalChannel.class, "switch2"),
+                gamepad2.dpad_left);
+
+        autovision   = new AutoVision(hardwareMap.get(Limelight3A.class, "limelight"));
+    }
+
+    @Override
+    public void start(){
+
+        OpmodeTimer.resetTimer();
+
+        shooter.closeGate();
+
+        setPathState(0);
+
+        new Thread(() -> {
+            while (!isStopRequested) {  // 使用 !isStopRequested() 检查 OpMode 是否活跃
+                transfer.transferBall1(gamepad2.dpad_right, shooterON);
+                sleep(20);  // 每 20ms 休眠一次
+            }
+        }).start();
+        new Thread(() -> {
+            while (!isStopRequested) {  // 使用 !isStopRequested() 检查 OpMode 是否活跃
+                tagID = Math.min(autovision.getID(),tagID);
+                sleep(20);  // 每 20ms 休眠一次
+            }
+        }).start();
+    }
+    @Override
+    public void stop(){
+        isStopRequested = true;
+        follower.breakFollowing();
+        autoEndX = follower.getPose().getX();
+        autoEndY = follower.getPose().getY();
+        autoEndH = follower.getPose().getHeading();
+    }
+}
